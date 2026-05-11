@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EV Charger Setup</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap');
+
+  :root {
+    --bg:        #0a0f0d;
+    --surface:   #111a15;
+    --border:    #1e3028;
+    --accent:    #00e87a;
+    --accent-dim:#00994f;
+    --warn:      #ff4d4d;
+    --text:      #e8f5ee;
+    --muted:     #5a7a65;
+    --mono:      'DM Mono', monospace;
+    --sans:      'Syne', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    overflow-x: hidden;
+  }
+
+  /* Background grid */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.4;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 420px;
+  }
+
+  /* Header */
+  .header {
+    margin-bottom: 40px;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .logo-icon {
+    width: 36px;
+    height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .logo-icon svg {
+    width: 20px;
+    height: 20px;
+    fill: var(--bg);
+  }
+
+  .logo-text {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-family: var(--mono);
+  }
+
+  h1 {
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  h1 span {
+    color: var(--accent);
+  }
+
+  /* Card */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+
+  .card.active::before { opacity: 1; }
+
+  /* Step indicator */
+  .steps {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 28px;
+  }
+
+  .step-dot {
+    height: 3px;
+    flex: 1;
+    background: var(--border);
+    border-radius: 2px;
+    transition: background 0.3s;
+  }
+
+  .step-dot.done  { background: var(--accent-dim); }
+  .step-dot.active { background: var(--accent); }
+
+  /* Step panels */
+  .step-panel {
+    display: none;
+    animation: fadeIn 0.3s ease;
+  }
+
+  .step-panel.visible { display: block; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .step-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .step-title {
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    letter-spacing: -0.01em;
+  }
+
+  .step-desc {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.6;
+    margin-bottom: 24px;
+    font-family: var(--mono);
+  }
+
+  /* Device info badge */
+  .device-badge {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: rgba(0, 232, 122, 0.06);
+    border: 1px solid rgba(0, 232, 122, 0.2);
+    border-radius: 8px;
+    margin-bottom: 20px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .device-badge.visible { display: flex; }
+
+  .device-dot {
+    width: 8px;
+    height: 8px;
+    background: var(--accent);
+    border-radius: 50%;
+    flex-shrink: 0;
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(0,232,122,0.4); }
+    50%       { box-shadow: 0 0 0 6px rgba(0,232,122,0); }
+  }
+
+  .device-name { color: var(--accent); font-weight: 500; }
+  .device-sub  { color: var(--muted); font-size: 11px; margin-top: 1px; }
+
+  /* Form */
+  .field {
+    margin-bottom: 16px;
+  }
+
+  label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 11px 14px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s;
+    -webkit-appearance: none;
+  }
+
+  input:focus {
+    border-color: var(--accent);
+  }
+
+  input::placeholder { color: var(--muted); }
+
+  /* Password toggle */
+  .pass-wrap {
+    position: relative;
+  }
+
+  .pass-wrap input { padding-right: 44px; }
+
+  .pass-toggle {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 4px;
+    display: flex;
+    align-items: center;
+    transition: color 0.2s;
+  }
+
+  .pass-toggle:hover { color: var(--text); }
+
+  /* Buttons */
+  .btn {
+    width: 100%;
+    padding: 13px 20px;
+    border: none;
+    border-radius: 10px;
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: #1fffa0;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 20px rgba(0,232,122,0.3);
+  }
+
+  .btn-primary:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    margin-top: 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .btn-ghost:hover {
+    color: var(--text);
+    border-color: var(--muted);
+  }
+
+  /* Spinner */
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(10,15,13,0.3);
+    border-top-color: var(--bg);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    flex-shrink: 0;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* Status message */
+  .status {
+    display: none;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    margin-bottom: 16px;
+    line-height: 1.5;
+  }
+
+  .status.visible { display: block; }
+
+  .status.error {
+    background: rgba(255,77,77,0.08);
+    border: 1px solid rgba(255,77,77,0.25);
+    color: var(--warn);
+  }
+
+  .status.info {
+    background: rgba(0,232,122,0.06);
+    border: 1px solid rgba(0,232,122,0.2);
+    color: var(--muted);
+  }
+
+  /* Success panel */
+  .success-icon {
+    width: 56px;
+    height: 56px;
+    background: rgba(0,232,122,0.1);
+    border: 1px solid rgba(0,232,122,0.3);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 20px;
+  }
+
+  .success-icon svg {
+    width: 28px;
+    height: 28px;
+    stroke: var(--accent);
+    stroke-width: 2.5;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .ip-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 16px 0;
+    text-align: center;
+  }
+
+  .ip-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .ip-value {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+  }
+
+  .redirect-note {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 8px;
+  }
+
+  /* Not supported warning */
+  .not-supported {
+    display: none;
+    text-align: center;
+    padding: 20px;
+  }
+
+  .not-supported.visible { display: block; }
+
+  .warn-icon {
+    font-size: 36px;
+    margin-bottom: 12px;
+  }
+
+  .not-supported h2 {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    color: var(--warn);
+  }
+
+  .not-supported p {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.7;
+  }
+
+  /* Footer */
+  .footer {
+    margin-top: 24px;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+
+  /* Countdown bar */
+  .countdown-bar {
+    height: 2px;
+    background: var(--border);
+    border-radius: 1px;
+    margin-top: 12px;
+    overflow: hidden;
+  }
+
+  .countdown-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 100%;
+    transform-origin: left;
+    transition: transform linear;
+  }
+
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <div class="header">
+    <div class="logo">
+      <div class="logo-icon">
+        <!-- Lightning bolt -->
+        <svg viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L10 22L19.5 10.5H13L13 2Z"/></svg>
+      </div>
+      <span class="logo-text">EV Charger Setup</span>
+    </div>
+    <h1>WiFi <span>Provisioning</span></h1>
+  </div>
+
+  <!-- Not supported message -->
+  <div class="not-supported" id="notSupported">
+    <div class="warn-icon">⚠️</div>
+    <h2>Browser Not Supported</h2>
+    <p>Web Bluetooth requires Chrome on Android or Chrome on desktop.<br><br>
+    Please open this page in <strong>Chrome</strong> and ensure Bluetooth is enabled on your device.</p>
+  </div>
+
+  <!-- Main card -->
+  <div class="card" id="mainCard">
+
+    <div class="steps">
+      <div class="step-dot active" id="dot0"></div>
+      <div class="step-dot" id="dot1"></div>
+      <div class="step-dot" id="dot2"></div>
+    </div>
+
+    <!-- Step 1: Connect via BLE -->
+    <div class="step-panel visible" id="step1">
+      <div class="step-label">Step 1 of 3</div>
+      <div class="step-title">Find Charger</div>
+      <div class="step-desc">
+        Make sure the charger is powered on and in provisioning mode (blue LED). Bluetooth must be enabled on this device.
+      </div>
+      <div class="status" id="connectStatus"></div>
+      <button class="btn btn-primary" id="btnConnect">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z"/>
+        </svg>
+        Connect via Bluetooth
+      </button>
+    </div>
+
+    <!-- Step 2: Enter WiFi credentials -->
+    <div class="step-panel" id="step2">
+      <div class="device-badge" id="deviceBadge">
+        <div>
+          <div class="device-dot"></div>
+        </div>
+        <div>
+          <div class="device-name" id="deviceName">—</div>
+          <div class="device-sub">Bluetooth connected</div>
+        </div>
+      </div>
+      <div class="step-label">Step 2 of 3</div>
+      <div class="step-title">Enter WiFi Details</div>
+      <div class="step-desc">
+        Enter the WiFi network credentials for this installation site.
+      </div>
+      <div class="status" id="wifiStatus"></div>
+      <div class="field">
+        <label for="ssid">Network Name (SSID)</label>
+        <input type="text" id="ssid" placeholder="e.g. Office_WiFi" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="pass-wrap">
+          <input type="password" id="password" placeholder="WiFi password" autocomplete="off">
+          <button class="pass-toggle" id="passToggle" type="button" aria-label="Show password">
+            <svg id="eyeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="btnSend" disabled>
+        Send to Charger
+      </button>
+      <button class="btn btn-ghost" id="btnDisconnect">
+        ← Disconnect
+      </button>
+    </div>
+
+    <!-- Step 3: Success -->
+    <div class="step-panel" id="step3">
+      <div class="success-icon">
+        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div class="step-label">Step 3 of 3</div>
+      <div class="step-title">Charger Connected!</div>
+      <div class="step-desc">
+        The charger has joined the WiFi network. Opening the config page...
+      </div>
+      <div class="ip-box">
+        <div class="ip-label">Charger IP Address</div>
+        <div class="ip-value" id="chargerIP">—</div>
+      </div>
+      <div class="redirect-note" id="redirectNote">Redirecting in 5 seconds...</div>
+      <div class="countdown-bar">
+        <div class="countdown-fill" id="countdownFill"></div>
+      </div>
+      <button class="btn btn-primary" id="btnOpen" style="margin-top:20px">
+        Open Config Page Now
+      </button>
+      <button class="btn btn-ghost" id="btnSetupAnother">
+        Setup Another Charger
+      </button>
+    </div>
+
+  </div><!-- /card -->
+
+  <div class="footer">installer tool &nbsp;·&nbsp; requires chrome + bluetooth</div>
+
+</div><!-- /container -->
+
+<script>
+// ── BLE constants — must match ESP32 ─────────────────────────────
+const SERVICE_UUID  = '91bad492-b950-4226-aa2b-4ede9fa42f59';
+const COMMAND_UUID  = 'cba1d466-344c-4be3-ab3f-189f80dd7518';
+
+// ── State ─────────────────────────────────────────────────────────
+let bleDevice       = null;
+let bleCharacteristic = null;
+let chargerIP       = null;
+let countdownTimer  = null;
+
+// ── DOM refs ──────────────────────────────────────────────────────
+const mainCard      = document.getElementById('mainCard');
+const notSupported  = document.getElementById('notSupported');
+const btnConnect    = document.getElementById('btnConnect');
+const btnSend       = document.getElementById('btnSend');
+const btnDisconnect = document.getElementById('btnDisconnect');
+const btnOpen       = document.getElementById('btnOpen');
+const btnSetupAnother = document.getElementById('btnSetupAnother');
+const ssidInput     = document.getElementById('ssid');
+const passInput     = document.getElementById('password');
+const passToggle    = document.getElementById('passToggle');
+const eyeIcon       = document.getElementById('eyeIcon');
+const deviceBadge   = document.getElementById('deviceBadge');
+const deviceName    = document.getElementById('deviceName');
+const chargerIPEl   = document.getElementById('chargerIP');
+const redirectNote  = document.getElementById('redirectNote');
+const countdownFill = document.getElementById('countdownFill');
+
+// ── Check Web Bluetooth support ───────────────────────────────────
+if (!navigator.bluetooth) {
+  notSupported.classList.add('visible');
+  mainCard.style.display = 'none';
+}
+
+// ── Step navigation ───────────────────────────────────────────────
+function goToStep(n) {
+  for (let i = 1; i <= 3; i++) {
+    document.getElementById('step' + i).classList.toggle('visible', i === n);
+    const dot = document.getElementById('dot' + (i - 1));
+    dot.classList.remove('active', 'done');
+    if (i < n)  dot.classList.add('done');
+    if (i === n) dot.classList.add('active');
+  }
+  mainCard.classList.toggle('active', n > 1);
+}
+
+// ── Status messages ───────────────────────────────────────────────
+function showStatus(elId, msg, type) {
+  const el = document.getElementById(elId);
+  el.textContent = msg;
+  el.className = 'status visible ' + type;
+}
+
+function hideStatus(elId) {
+  document.getElementById(elId).className = 'status';
+}
+
+// ── Enable send button only when both fields filled ───────────────
+function checkFields() {
+  btnSend.disabled = !(ssidInput.value.trim() && passInput.value.length > 0);
+}
+ssidInput.addEventListener('input', checkFields);
+passInput.addEventListener('input', checkFields);
+
+// ── Password visibility toggle ────────────────────────────────────
+passToggle.addEventListener('click', () => {
+  const show = passInput.type === 'password';
+  passInput.type = show ? 'text' : 'password';
+  eyeIcon.innerHTML = show
+    ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>'
+    : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+});
+
+// ── BLE notify handler ────────────────────────────────────────────
+function handleNotify(event) {
+  const decoder = new TextDecoder('utf-8');
+  const value   = decoder.decode(event.target.value);
+  console.log('[BLE] Notify received:', value);
+
+  if (value.startsWith('OK|')) {
+    chargerIP = value.substring(3).trim();
+    onProvisioningSuccess(chargerIP);
+
+  } else if (value === 'FAIL') {
+    btnSend.disabled = false;
+    btnSend.innerHTML = 'Send to Charger';
+    showStatus('wifiStatus',
+      'Connection failed. Check the network name and password, then try again.',
+      'error'
+    );
+
+  } else if (value.startsWith('ERROR|')) {
+    btnSend.disabled = false;
+    btnSend.innerHTML = 'Send to Charger';
+    showStatus('wifiStatus', 'Charger error: ' + value.substring(6), 'error');
+  }
+}
+
+// ── Connect button ────────────────────────────────────────────────
+btnConnect.addEventListener('click', async () => {
+  hideStatus('connectStatus');
+  btnConnect.disabled = true;
+  btnConnect.innerHTML = '<div class="spinner"></div> Scanning...';
+
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE_UUID] }]
+    });
+
+    bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+    btnConnect.innerHTML = '<div class="spinner"></div> Connecting...';
+
+    const server  = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    bleCharacteristic = await service.getCharacteristic(COMMAND_UUID);
+
+    await bleCharacteristic.startNotifications();
+    bleCharacteristic.addEventListener('characteristicvaluechanged', handleNotify);
+
+    // Show step 2
+    deviceName.textContent = bleDevice.name || 'EV Charger';
+    deviceBadge.classList.add('visible');
+    goToStep(2);
+
+  } catch (err) {
+    console.error('[BLE] Connect error:', err);
+    btnConnect.disabled = false;
+    btnConnect.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z"/></svg> Connect via Bluetooth';
+
+    if (err.name !== 'NotFoundError') {
+      // NotFoundError = user cancelled scan, no message needed
+      showStatus('connectStatus',
+        'Could not connect. Make sure the charger is powered on and nearby.',
+        'error'
+      );
+    }
+  }
+});
+
+// ── Send credentials button ───────────────────────────────────────
+btnSend.addEventListener('click', async () => {
+  const ssid = ssidInput.value.trim();
+  const pass = passInput.value;
+
+  if (!ssid || !pass) return;
+
+  hideStatus('wifiStatus');
+  btnSend.disabled = true;
+  btnSend.innerHTML = '<div class="spinner"></div> Sending...';
+
+  const message = 'WIFI|' + ssid + '|' + pass;
+  const encoder = new TextEncoder();
+
+  try {
+    await bleCharacteristic.writeValue(encoder.encode(message));
+    showStatus('wifiStatus', 'Credentials sent. Waiting for charger to connect...', 'info');
+    btnSend.innerHTML = '<div class="spinner"></div> Connecting to WiFi...';
+    // Response comes via BLE notify — handled in handleNotify()
+
+  } catch (err) {
+    console.error('[BLE] Write error:', err);
+    btnSend.disabled = false;
+    btnSend.innerHTML = 'Send to Charger';
+    showStatus('wifiStatus', 'Failed to send. Please try again.', 'error');
+  }
+});
+
+// ── Disconnect button ─────────────────────────────────────────────
+btnDisconnect.addEventListener('click', () => {
+  disconnectBLE();
+  resetToStep1();
+});
+
+// ── BLE disconnected handler ──────────────────────────────────────
+function onDisconnected() {
+  console.log('[BLE] Device disconnected');
+  // Only reset if we haven't completed provisioning
+  if (!chargerIP) {
+    showStatus('connectStatus',
+      'Charger disconnected. Please try connecting again.',
+      'error'
+    );
+    resetToStep1();
+  }
+}
+
+// ── Success ───────────────────────────────────────────────────────
+function onProvisioningSuccess(ip) {
+  chargerIPEl.textContent = ip;
+  goToStep(3);
+
+  const configUrl = 'http://' + ip;
+  btnOpen.onclick = () => window.open(configUrl, '_blank');
+
+  // 5 second countdown then auto-redirect
+  let seconds = 5;
+  countdownFill.style.transition = 'transform 5s linear';
+  // Trigger reflow so transition applies
+  countdownFill.getBoundingClientRect();
+  countdownFill.style.transform = 'scaleX(0)';
+
+  countdownTimer = setInterval(() => {
+    seconds--;
+    redirectNote.textContent = 'Redirecting in ' + seconds + ' second' + (seconds !== 1 ? 's' : '') + '...';
+    if (seconds <= 0) {
+      clearInterval(countdownTimer);
+      redirectNote.textContent = 'Opening config page...';
+      window.open(configUrl, '_blank');
+    }
+  }, 1000);
+
+  disconnectBLE();
+}
+
+// ── Setup another charger ─────────────────────────────────────────
+btnSetupAnother.addEventListener('click', () => {
+  clearInterval(countdownTimer);
+  chargerIP = null;
+  ssidInput.value = '';
+  passInput.value = '';
+  checkFields();
+  resetToStep1();
+});
+
+// ── Helpers ───────────────────────────────────────────────────────
+function disconnectBLE() {
+  if (bleDevice && bleDevice.gatt.connected) {
+    bleDevice.gatt.disconnect();
+  }
+  bleDevice = null;
+  bleCharacteristic = null;
+}
+
+function resetToStep1() {
+  deviceBadge.classList.remove('visible');
+  hideStatus('wifiStatus');
+  hideStatus('connectStatus');
+  btnConnect.disabled = false;
+  btnConnect.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z"/></svg> Connect via Bluetooth';
+  goToStep(1);
+}
+</script>
+</body>
+</html>
