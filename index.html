@@ -566,12 +566,15 @@
       <button class="btn btn-primary" id="btnSend" disabled>
         Send to Charger
       </button>
+      <button class="btn btn-ghost" id="btnOffline">
+        Skip — Use Without WiFi
+      </button>
       <button class="btn btn-ghost" id="btnDisconnect">
         ← Disconnect
       </button>
     </div>
 
-    <!-- Step 3: Success -->
+    <!-- Step 3: Success (WiFi connected) -->
     <div class="step-panel" id="step3">
       <div class="success-icon">
         <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
@@ -597,6 +600,29 @@
       </button>
     </div>
 
+    <!-- Step 4: Offline mode confirmed -->
+    <div class="step-panel" id="step4">
+      <div class="success-icon">
+        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div class="step-label">Setup Complete</div>
+      <div class="step-title">Offline Mode Set</div>
+      <div class="step-desc">
+        The charger will work without WiFi. You can plug in and charge now.
+      </div>
+      <div class="ip-box" style="text-align:left">
+        <div class="ip-label" style="margin-bottom:8px">To add WiFi later</div>
+        <div style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:1.9">
+          Hold the button on the charger<br>
+          for 3 seconds. It will restart<br>
+          in setup mode.
+        </div>
+      </div>
+      <button class="btn btn-ghost" id="btnSetupAnother2" style="margin-top:8px">
+        Setup Another Charger
+      </button>
+    </div>
+
   </div><!-- /card -->
 
   <div class="footer">installer tool &nbsp;·&nbsp; requires chrome + bluetooth</div>
@@ -609,28 +635,30 @@ const SERVICE_UUID  = '91bad492-b950-4226-aa2b-4ede9fa42f59';
 const COMMAND_UUID  = 'cba1d466-344c-4be3-ab3f-189f80dd7518';
 
 // ── State ─────────────────────────────────────────────────────────
-let bleDevice       = null;
+let bleDevice         = null;
 let bleCharacteristic = null;
-let chargerIP       = null;
-let countdownTimer  = null;
+let chargerIP         = null;
+let countdownTimer    = null;
 
 // ── DOM refs ──────────────────────────────────────────────────────
-const mainCard      = document.getElementById('mainCard');
-const notSupported  = document.getElementById('notSupported');
-const btnConnect    = document.getElementById('btnConnect');
-const btnSend       = document.getElementById('btnSend');
-const btnDisconnect = document.getElementById('btnDisconnect');
-const btnOpen       = document.getElementById('btnOpen');
-const btnSetupAnother = document.getElementById('btnSetupAnother');
-const ssidInput     = document.getElementById('ssid');
-const passInput     = document.getElementById('password');
-const passToggle    = document.getElementById('passToggle');
-const eyeIcon       = document.getElementById('eyeIcon');
-const deviceBadge   = document.getElementById('deviceBadge');
-const deviceName    = document.getElementById('deviceName');
-const chargerIPEl   = document.getElementById('chargerIP');
-const redirectNote  = document.getElementById('redirectNote');
-const countdownFill = document.getElementById('countdownFill');
+const mainCard         = document.getElementById('mainCard');
+const notSupported     = document.getElementById('notSupported');
+const btnConnect       = document.getElementById('btnConnect');
+const btnOffline       = document.getElementById('btnOffline');
+const btnSetupAnother2 = document.getElementById('btnSetupAnother2');
+const btnSend          = document.getElementById('btnSend');
+const btnDisconnect    = document.getElementById('btnDisconnect');
+const btnOpen          = document.getElementById('btnOpen');
+const btnSetupAnother  = document.getElementById('btnSetupAnother');
+const ssidInput        = document.getElementById('ssid');
+const passInput        = document.getElementById('password');
+const passToggle       = document.getElementById('passToggle');
+const eyeIcon          = document.getElementById('eyeIcon');
+const deviceBadge      = document.getElementById('deviceBadge');
+const deviceName       = document.getElementById('deviceName');
+const chargerIPEl      = document.getElementById('chargerIP');
+const redirectNote     = document.getElementById('redirectNote');
+const countdownFill    = document.getElementById('countdownFill');
 
 // ── Check Web Bluetooth support ───────────────────────────────────
 if (!navigator.bluetooth) {
@@ -639,13 +667,17 @@ if (!navigator.bluetooth) {
 }
 
 // ── Step navigation ───────────────────────────────────────────────
+// Handles steps 1-3 with dot indicators.
+// Step 4 (offline confirmed) is shown separately — all dots done.
 function goToStep(n) {
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 4; i++) {
     document.getElementById('step' + i).classList.toggle('visible', i === n);
-    const dot = document.getElementById('dot' + (i - 1));
+  }
+  for (let i = 0; i < 3; i++) {
+    const dot = document.getElementById('dot' + i);
     dot.classList.remove('active', 'done');
-    if (i < n)  dot.classList.add('done');
-    if (i === n) dot.classList.add('active');
+    if (i < n - 1) dot.classList.add('done');
+    if (i === n - 1) dot.classList.add('active');
   }
   mainCard.classList.toggle('active', n > 1);
 }
@@ -686,6 +718,9 @@ function handleNotify(event) {
   if (value.startsWith('OK|')) {
     chargerIP = value.substring(3).trim();
     onProvisioningSuccess(chargerIP);
+
+  } else if (value === 'OFFLINE_OK') {
+    onOfflineConfirmed();
 
   } else if (value === 'FAIL') {
     btnSend.disabled = false;
@@ -819,15 +854,44 @@ function onProvisioningSuccess(ip) {
   disconnectBLE();
 }
 
-// ── Setup another charger ─────────────────────────────────────────
-btnSetupAnother.addEventListener('click', () => {
+// ── Offline button ────────────────────────────────────────────────
+btnOffline.addEventListener('click', async () => {
+  hideStatus('wifiStatus');
+  btnOffline.disabled = true;
+  btnOffline.textContent = 'Setting offline mode...';
+
+  const encoder = new TextEncoder();
+  try {
+    await bleCharacteristic.writeValue(encoder.encode('OFFLINE'));
+    // Response comes via BLE notify → onOfflineConfirmed()
+  } catch (err) {
+    console.error('[BLE] Offline write error:', err);
+    btnOffline.disabled = false;
+    btnOffline.textContent = 'Skip — Use Without WiFi';
+    showStatus('wifiStatus', 'Failed to send. Please try again.', 'error');
+  }
+});
+
+// ── Offline confirmed ─────────────────────────────────────────────
+function onOfflineConfirmed() {
+  disconnectBLE();
+  goToStep(4);
+}
+
+// ── Setup another charger buttons ─────────────────────────────────
+function resetAndStartOver() {
   clearInterval(countdownTimer);
   chargerIP = null;
   ssidInput.value = '';
   passInput.value = '';
+  btnOffline.disabled = false;
+  btnOffline.textContent = 'Skip — Use Without WiFi';
   checkFields();
   resetToStep1();
-});
+}
+
+btnSetupAnother.addEventListener('click', resetAndStartOver);
+btnSetupAnother2.addEventListener('click', resetAndStartOver);
 
 // ── Helpers ───────────────────────────────────────────────────────
 function disconnectBLE() {
